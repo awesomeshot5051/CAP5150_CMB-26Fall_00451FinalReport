@@ -1,0 +1,6 @@
+port 22
+permitrootlogin without-password
+passwordauthentication yes
+permittty yes
+allowtcpforwarding yes
+permitopen 192.168.100.145:5201 192.168.100.145:6789

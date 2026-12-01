@@ -1,0 +1,13 @@
+*.ovpn
+*.key
+*.pem
+*.crt
+ta.key
+askpass*
+config.xml
+.env
+*.aux
+*.log
+*.out
+*.bbl
+*.blg

@@ -1,0 +1,137 @@
+scrub in all fragment reassemble
+block drop in log on ! vtnet1 inet from 192.168.1.0/24 to any
+block drop in log inet from 192.168.1.1 to any
+block drop in log on ! vtnet2_vlan100 inet from 192.168.100.0/24 to any
+block drop in log inet from 192.168.100.1 to any
+block drop in log on ! vtnet2_vlan200 inet from 192.168.200.0/24 to any
+block drop in log inet from 192.168.200.1 to any
+block drop in log on ! vtnet0 inet from 192.168.0.0/24 to any
+block drop in log inet from 192.168.0.124 to any
+block drop in log on vtnet0 inet6 from fe80::5054:ff:fe4e:715d to any
+block drop in log inet all label "ecd3a310894625657c6591b80daa956a"
+block drop in log inet6 all label "ecd3a310894625657c6591b80daa956a"
+pass in log quick inet6 proto ipv6-icmp all icmp6-type unreach keep state label "7e259edbd0efcfd23dd08a705f53ebc8"
+pass in log quick inet6 proto ipv6-icmp all icmp6-type toobig keep state label "7e259edbd0efcfd23dd08a705f53ebc8"
+pass in log quick inet6 proto ipv6-icmp all icmp6-type timex keep state label "7e259edbd0efcfd23dd08a705f53ebc8"
+pass in log quick inet6 proto ipv6-icmp all icmp6-type paramprob keep state label "7e259edbd0efcfd23dd08a705f53ebc8"
+pass in log quick inet6 proto ipv6-icmp all icmp6-type neighbrsol keep state label "7e259edbd0efcfd23dd08a705f53ebc8"
+pass in log quick inet6 proto ipv6-icmp all icmp6-type neighbradv keep state label "7e259edbd0efcfd23dd08a705f53ebc8"
+pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type echoreq keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type echorep keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type routersol keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type routeradv keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type neighbrsol keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type neighbradv keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type echoreq keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type echorep keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type routersol keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type routeradv keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type neighbrsol keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type neighbradv keep state label "55bc433c14defd438fbbe2f273794f2b"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type echoreq keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routersol keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routeradv keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbrsol keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbradv keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type echoreq keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routersol keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routeradv keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbrsol keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbradv keep state label "2bf8035819ec5bb09b4ab991be091276"
+pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type echoreq keep state label "b1b1f383498d9967cbbe4492a0c575e1"
+pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type routersol keep state label "b1b1f383498d9967cbbe4492a0c575e1"
+pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type routeradv keep state label "b1b1f383498d9967cbbe4492a0c575e1"
+pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type neighbrsol keep state label "b1b1f383498d9967cbbe4492a0c575e1"
+pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type neighbradv keep state label "b1b1f383498d9967cbbe4492a0c575e1"
+pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type echoreq keep state label "2a150abed3e0fca012971691905e429a"
+pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type routersol keep state label "2a150abed3e0fca012971691905e429a"
+pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type routeradv keep state label "2a150abed3e0fca012971691905e429a"
+pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type neighbrsol keep state label "2a150abed3e0fca012971691905e429a"
+pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type neighbradv keep state label "2a150abed3e0fca012971691905e429a"
+block drop in log quick inet proto tcp from any port = 0 to any label "17cdfe6f2620dede339e32e810697b39"
+block drop in log quick inet proto udp from any port = 0 to any label "17cdfe6f2620dede339e32e810697b39"
+block drop in log quick inet6 proto tcp from any port = 0 to any label "17cdfe6f2620dede339e32e810697b39"
+block drop in log quick inet6 proto udp from any port = 0 to any label "17cdfe6f2620dede339e32e810697b39"
+block drop in log quick inet proto tcp from any to any port = 0 label "0adc42f0407d74800c34c4214ed3e711"
+block drop in log quick inet proto udp from any to any port = 0 label "0adc42f0407d74800c34c4214ed3e711"
+block drop in log quick inet6 proto tcp from any to any port = 0 label "0adc42f0407d74800c34c4214ed3e711"
+block drop in log quick inet6 proto udp from any to any port = 0 label "0adc42f0407d74800c34c4214ed3e711"
+block drop in log quick proto tcp from <sshlockout> to (self) port = ssh label "531cc0f24409badd68864eca0a912f16"
+block drop in log quick proto tcp from <sshlockout> to (self) port = https label "6f027939553fbf3ab1d60e39d9ba730c"
+block drop in log quick from <virusprot> to any label "ba0c7b3dd249b46f0e21e2b8c67c1c86"
+pass in log quick on vtnet0 inet6 proto udp from any to fe80::/10 port = dhcpv6-client keep state label "784b6d50391b0d9b1c56ee10dce8af3f"
+pass out log quick on vtnet0 inet6 proto udp from fe80::/10 port = dhcpv6-client to fe80::/10 port = dhcpv6-server keep state label "7f946034b6070f86aa11d01d83cdc170"
+pass out log quick on vtnet0 inet6 proto udp from fe80::/10 port = dhcpv6-client to ff02::/16 port = dhcpv6-server keep state label "7f946034b6070f86aa11d01d83cdc170"
+pass in log quick on vtnet0 proto udp from any port = bootps to any port = bootpc keep state label "9fb9aa6042b6a5d3ea20d52e3c7df8e5"
+pass out log quick on vtnet0 proto udp from any port = bootpc to any port = bootps keep state label "f435b551fb7c1851b4dcbc330cb0f621"
+pass in log quick on vtnet1 inet proto udp from any port = bootpc to 255.255.255.255 port = bootps keep state label "80de2c86bbf61b0cbfb6d12a2bb5989f"
+pass in log quick on vtnet1 proto udp from any port = bootpc to (self) port = bootps keep state label "2bf71585cc0aab0a723c536beac7fb03"
+pass out log quick on vtnet1 proto udp from (self) port = bootps to any port = bootpc keep state label "8796cdacc688ad49d7d5851db4c6ff6c"
+pass in log quick on vtnet1 inet6 proto udp from fe80::/10 to fe80::/10 port = dhcpv6-client keep state label "68bf40c7e50be8a9d305319ed23f835a"
+pass in log quick on vtnet1 inet6 proto udp from fe80::/10 to ff02::/16 port = dhcpv6-client keep state label "68bf40c7e50be8a9d305319ed23f835a"
+pass in log quick on vtnet1 inet6 proto udp from fe80::/10 to ff02::/16 port = dhcpv6-server keep state label "cbdcdaeb6165c1ae513e012e2362ec21"
+pass in log quick on vtnet1 inet6 proto udp from ff02::/16 to fe80::/10 port = dhcpv6-server keep state label "211762145d2ce046f434b6dac80c67d8"
+pass in log quick on vtnet1 inet6 proto udp from fe80::/10 to (self) port = dhcpv6-client keep state label "8edb324fdc51ae7f9cfed2c40bd62f73"
+pass out log quick on vtnet1 inet6 proto udp from (self) port = dhcpv6-server to fe80::/10 keep state label "e8432be0ed05033fefe738f40cce1929"
+pass out log all flags S/SA keep state allow-opts label "1232f88e5fac29a32501e3f051020cac"
+pass in log quick on vtnet1 proto tcp from any to (self) port = ssh flags S/SA keep state label "0ad3edc75c3af4d359ea7b5e79c57933"
+pass in log quick on vtnet1 proto tcp from any to (self) port = http flags S/SA keep state label "b5b2a87b7cb5989e45e365ac02ffe87d"
+pass in log quick on vtnet1 proto tcp from any to (self) port = https flags S/SA keep state label "f2da8583358110ca6d350e31d4086a82"
+pass out log route-to (vtnet0 192.168.0.1) inet from (vtnet0) to ! (vtnet0:network) flags S/SA keep state allow-opts label "ea75bdef55a489950fd0ba32a09d7278"
+pass in log quick on vtnet0 inet proto tcp from (vtnet0:network) to (vtnet0) port = https flags S/SA keep state label "88a6d670-bd17-45bd-9fe5-55ee68b400cf"
+pass in log quick on vtnet0 inet proto udp from (vtnet0:network) to (vtnet0) port = https keep state label "88a6d670-bd17-45bd-9fe5-55ee68b400cf"
+block drop in quick on vtnet2_vlan100 inet from (vtnet2_vlan100:network) to 192.168.200.0/24 label "7d792686-3df7-4d20-8bec-01a523d7e067"
+block drop in quick on vtnet2_vlan100 inet from (vtnet2_vlan100:network) to 192.168.1.0/24 label "a640460a-af40-4abf-bf86-65b5daf8e4fc"
+pass in quick on vtnet2_vlan100 inet from (vtnet2_vlan100:network) to any flags S/SA keep state label "4149ca38-21cb-4297-b91c-f39998e87675"
+block drop in quick on vtnet2_vlan200 inet from (vtnet2_vlan200:network) to 192.168.100.0/24 label "39b55b13-597d-4742-b077-096923e12353"
+block drop in quick on vtnet2_vlan200 inet from (vtnet2_vlan200:network) to (vtnet1:network) label "c684f7b5-fb48-4a5e-bb0a-bd276331a827"
+pass in quick on vtnet2_vlan200 inet from (vtnet2_vlan200:network) to any flags S/SA keep state label "d9cd9942-7bfa-4255-a95a-c7b599459445"
+pass in quick on vtnet0 inet proto tcp from (vtnet0:network) to 192.168.100.135 port = ssh flags S/SA keep state label "a1343e0d-be25-4a78-8f7a-174981dffc86"
+pass in quick on vtnet0 inet proto tcp from (vtnet0:network) to 192.168.200.140 port = ssh flags S/SA keep state label "2f37b0a7-2d39-4fed-9f07-b098d9b4a0c5"
+pass in quick on vtnet0 inet proto udp from (vtnet0:network) to 192.168.200.140 port = openvpn keep state label "b910935e-f64f-4975-a320-87117e2a6bd1"
+pass in quick on vtnet1 inet from (vtnet1:network) to any flags S/SA keep state label "c5e336bc-ab9a-4128-83db-672efab81305"
+pass in quick on vtnet1 inet6 from (vtnet1:network) to any flags S/SA keep state label "c19e38ea-da72-4e41-b257-c7f1c244c9c9"
+pass in quick on vtnet1 inet6 from fe80::/10 to any flags S/SA keep state label "c19e38ea-da72-4e41-b257-c7f1c244c9c9"
+-----------------------------------------------------------------------
+no nat proto carp all
+nat on vtnet0 inet from (vtnet1:network) to any port = isakmp -> (vtnet0:0) static-port
+nat on vtnet0 inet from (lo0:network) to any port = isakmp -> (vtnet0:0) static-port
+nat on vtnet0 inet from (vtnet2_vlan100:network) to any port = isakmp -> (vtnet0:0) static-port
+nat on vtnet0 inet from (vtnet2_vlan200:network) to any port = isakmp -> (vtnet0:0) static-port
+nat on vtnet0 inet from 127.0.0.0/8 to any port = isakmp -> (vtnet0:0) static-port
+nat on vtnet0 inet from (vtnet1:network) to any -> (vtnet0:0) port 1024:65535
+nat on vtnet0 inet from (lo0:network) to any -> (vtnet0:0) port 1024:65535
+nat on vtnet0 inet from (vtnet2_vlan100:network) to any -> (vtnet0:0) port 1024:65535
+nat on vtnet0 inet from (vtnet2_vlan200:network) to any -> (vtnet0:0) port 1024:65535
+nat on vtnet0 inet from 127.0.0.0/8 to any -> (vtnet0:0) port 1024:65535
+no rdr proto carp all
+no rdr on vtnet1 proto tcp from any to (vtnet1) port = ssh
+no rdr on vtnet1 proto tcp from any to (vtnet1) port = http
+no rdr on vtnet1 proto tcp from any to (vtnet1) port = https
+rdr log on vtnet0 inet proto tcp from any to (vtnet0) port = 2222 -> 192.168.100.135 port 22
+rdr pass log inet proto tcp from 192.168.0.135 to (vtnet0) port = 5201 -> 192.168.100.145 port 5201
+rdr pass log inet proto udp from 192.168.0.135 to (vtnet0) port = 5201 -> 192.168.100.145 port 5201
+rdr pass inet proto tcp from (vtnet0:network) to (vtnet0) port = 2223 -> 192.168.200.140 port 22
+rdr pass inet proto udp from (vtnet0:network) to (vtnet0) port = 2223 -> 192.168.200.140 port 22
+rdr pass on vtnet0 inet proto tcp from (vtnet0:network) to (vtnet0) port = 2224 -> 192.168.200.135 port 22
+rdr pass on vtnet0 inet proto tcp from (vtnet0:network) to (vtnet0) port = 3390 -> 192.168.200.135 port 3389
+rdr pass on vtnet0 inet proto udp from (vtnet0:network) to (vtnet0) port = openvpn -> 192.168.200.140 port 1194
+-----------------------------------------------------------------------
+vtnet0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+        inet 192.168.0.124 netmask 0xffffff00 broadcast 192.168.0.255
+vtnet1: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+        inet 192.168.1.1 netmask 0xffffff00 broadcast 192.168.1.255
+vtnet2: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+lo0: flags=1008049<UP,LOOPBACK,RUNNING,MULTICAST,LOWER_UP> metric 0 mtu 16384
+        inet 127.0.0.1 netmask 0xff000000
+enc0: flags=0 metric 0 mtu 1536
+pfsync0: flags=0 metric 0 mtu 1500
+pflog0: flags=0 metric 0 mtu 33152
+vtnet2_vlan100: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+        inet 192.168.100.1 netmask 0xffffff00 broadcast 192.168.100.255
+        groups: vlan
+        vlan: 100 vlanproto: 802.1q vlanpcp: 0 parent interface: vtnet2
+vtnet2_vlan200: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+        inet 192.168.200.1 netmask 0xffffff00 broadcast 192.168.200.255
+        groups: vlan
+        vlan: 200 vlanproto: 802.1q vlanpcp: 0 parent interface: vtnet2

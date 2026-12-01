@@ -1,0 +1,13 @@
+ Id   Name                State
+------------------------------------
+ -    bastion             shut off
+ -    decoy100-a          shut off
+ -    decoy100-b          shut off
+ -    decoy200-a          shut off
+ -    decoy200-b          shut off
+ -    netmapper           shut off
+ -    OPNSense_Firewall   shut off
+ -    target1             shut off
+ -    target2             shut off
+ -    vpn-gateway         shut off
+

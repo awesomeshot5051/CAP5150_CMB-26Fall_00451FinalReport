@@ -1,0 +1,5 @@
+x11forwarding no
+permittty no
+allowtcpforwarding local
+forcecommand /usr/sbin/nologin
+permitopen 192.168.100.145:5201 192.168.100.145:6789
