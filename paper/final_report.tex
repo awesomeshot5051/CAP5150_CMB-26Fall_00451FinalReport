@@ -1,0 +1,560 @@
+\documentclass[sigconf]{acmart}
+\AtBeginDocument{%
+    \providecommand\BibTeX{{%
+        \normalfont B\kern-0.5em{\scshape i\kern-0.25em b}\kern-0.8em\TeX}}}
+
+\settopmatter{printacmref=false}
+\setcopyright{none}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+\setcopyright{none}
+\makeatletter
+\renewcommand\@formatdoi[1]{\ignorespaces}
+\makeatother
+\graphicspath{{./images/}}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+
+\begin{document}
+
+    \title{OpenVPN versus OpenSSH Port Forwarding for Remote Access: A Security and Performance Comparison}
+
+    \author{Trae England}
+    \email{tr941670@ucf.edu}
+    \affiliation{%
+        \institution{University of Central Florida}
+        \city{Orlando}
+        \state{Florida}
+        \country{USA}
+        \postcode{32816}
+    }
+
+    \begin{abstract}
+        Remote access to internal networks is commonly granted through a full VPN tunnel or targeted SSH port forwarding, yet practitioners have little measured evidence comparing the two.
+        I compare OpenVPN with an OpenSSH bastion that uses restricted forwarding, measuring the blast radius of a stolen credential, throughput, UDP behavior, latency, and operational effort.
+        Both environments run as virtual machines behind one OPNsense firewall, and every measurement is scripted and released.
+        A routed VPN client reached five hosts and ten open ports in its VLAN.
+        A bastion credential reached one host and two ports, but only once the account was also denied a login shell: with a default shell account, a stolen credential reached every service I probed in the bastion's VLAN, including the firewall's admin ports.
+        SSH forwarding stayed within about 1\% of an unencrypted baseline (908 versus 914\,Mbit/s), while OpenVPN reached only 16 to 18\% of baseline in every test because its single-threaded gateway process saturated one vCPU.
+        Median round-trip latency was 1.44\,ms unencrypted, 2.39\,ms through SSH, and 2.51\,ms through OpenVPN.
+    \end{abstract}
+
+    \maketitle
+
+    \noindent\textbf{Code and artifacts:} \url{https://github.com/awesomeshot5051/CAP5150_CMB-26Fall_00451FinalReport}
+    \smallskip
+
+    \section{Introduction \& Problem Statement}
+    Organizations commonly secure remote administration and vendor access with either a Virtual Private Network (VPN) or SSH tunneling.
+    An SSH tunnel forwards individual TCP connections through one encrypted session, giving per-application access without exposing the wider network~\cite{sshcom-tunnel,sshcom-tunneling}.
+    A layer-3 VPN such as OpenVPN instead creates a virtual network interface that gives the client routed access to internal hosts, which is convenient but enlarges what an attacker can reach if the tunnel or its credential is compromised~\cite{fortinet-vpn,azure-vpn}.
+    Both are widely deployed, but their security, performance, and operational tradeoffs are rarely measured side by side for the administrators who must choose~\cite{zeljko-vpn-ssh}.
+
+    \subsection{Problem Statement}
+    For a remote user who needs one internal service, this project asks:
+    \begin{description}
+        \item[RQ1] How much of the network can an attacker reach after stealing one credential in each design (the \emph{blast radius})?
+        \item[RQ2] What throughput and latency does each tunnel cost relative to an unencrypted path?
+        \item[RQ3] What configuration effort and failure modes does each design bring?
+    \end{description}
+    I hypothesized that OpenVPN exposes a larger blast radius (H1), that SSH forwarding needs more per-service maintenance (H2), and that OpenVPN adds slightly more latency because of its encapsulation and virtual interface overhead (H3).
+
+    \subsection{Contributions}
+    \begin{itemize}
+        \item A two-environment testbed and automation scripts that run every test the same way, released with raw results.
+        \item A measured comparison of exposure, throughput, UDP behavior, latency, and CPU cost.
+        \item Two findings that a spec sheet would not show: a forwarding restriction is bypassed by a login shell, and default OpenVPN is capped by one saturated core.
+    \end{itemize}
+
+    \section{Related Work}
+    \textbf{SSH forwarding.} Practitioner guidance describes local and dynamic forwarding, ProxyJump chaining, and server-side restrictions on what a session may forward~\cite{sshcom-tunnel,wiles-ssh,berkeley-ssh}.
+    The SSH connection protocol opens a separate channel for each forwarded connection, which is what lets a server refuse targets it does not permit~\cite{rfc4254}.
+
+    \textbf{VPNs.} Vendor material stresses that a VPN extends the private network to the client, so it relies on network-layer segmentation and firewall policy to limit exposure~\cite{fortinet-vpn,azure-vpn}.
+    OpenVPN is a user-space implementation~\cite{openvpn}, while newer designs such as WireGuard reduce code size and overhead~\cite{donenfeld-wireguard} and are left for future work.
+
+    \textbf{Performance measurement.} Throughput tools such as iperf3~\cite{iperf3} report goodput, retransmissions, loss, and jitter, which I use as the metrics.
+    Their numbers depend on the sender, receiver, and path, so I report a shared unencrypted baseline for every test and not absolute figures alone.
+
+    \textbf{Gap.} Comparisons of the two stay qualitative~\cite{zeljko-vpn-ssh}.
+    I differ by measuring both in one controlled testbed, and by turning ``attack surface'' into an enumerated set of reachable hosts and ports obtained with Nmap~\cite{lyon-nmap}.
+
+    \section{Methodology}
+    \subsection{Overview and Pipeline}
+    Figure~\ref{fig:pipeline} shows the pipeline.
+    The input is the virtual testbed and its configurations.
+    Processing builds and hardens both access paths, enumerates what a stolen credential reaches, and runs interleaved benchmarks while sampling CPU.
+    The output is raw per-trial data that summary scripts reduce to the tables below, and the evaluation applies the metrics of Section~\ref{sec:metrics}.
+
+    \begin{figure*}[t]
+        \centering
+        \begin{tikzpicture}[font=\footnotesize,>=Stealth,
+            box/.style={draw, rounded corners=3pt, align=left, text width=3.6cm, inner sep=4pt, minimum height=3.3cm},
+            arr/.style={->, thick}]
+            \node[box] (a) {\textbf{1. Input}\\[2pt]
+                KVM host with OPNsense firewall\\
+                VLAN\,100: bastion, target1, 2 decoys\\
+                VLAN\,200: gateway, target2, 2 decoys\\
+                Client: traes-pc, WAN side\\
+                Configs: sshd, OpenVPN, rules};
+            \node[box, right=0.5cm of a] (b) {\textbf{2. Processing}\\[2pt]
+                Build and harden both paths\\
+                Enumerate reachable hosts and ports (forwards, shell probes, Nmap)\\
+                Interleaved iperf3 and echo-RTT runs\\
+                Sample CPU during transfers};
+            \node[box, right=0.5cm of b] (c) {\textbf{3. Output}\\[2pt]
+                Raw iperf3 and RTT JSON per trial\\
+                CPU captures, server logs\\
+                Summary scripts: mean, sd, median, retransmits, loss, jitter\\
+                Reachability tables};
+            \node[box, right=0.5cm of c] (d) {\textbf{4. Evaluation}\\[2pt]
+                M1 Blast radius\\
+                M2 TCP throughput\\
+                M3 UDP goodput, loss, jitter\\
+                M4 Round-trip latency\\
+                M5 CPU use\\
+                M6 Operational effort};
+            \draw[arr] (a) -- (b);
+            \draw[arr] (b) -- (c);
+            \draw[arr] (c) -- (d);
+        \end{tikzpicture}
+        \caption{Methodology pipeline from testbed input to evaluated output.}
+        \label{fig:pipeline}
+    \end{figure*}
+
+    \subsection{Testbed}
+    Both environments run as KVM virtual machines on one host behind a single OPNsense firewall~\cite{opnsense}, so firewalling, NAT, and virtualization cost are shared (Figure~\ref{fig:topo}).
+    The firewall has a bridged WAN, a virtual LAN, and a VLAN-aware trunk carrying VLAN~100 (SSH environment) and VLAN~200 (VPN environment), with explicit block rules between the VLANs and from each to the LAN.
+    Every bastion, gateway, and target VM has two vCPUs and exposes the host CPU, including AES-NI.
+
+    \begin{figure}[t]
+        \centering
+        \begin{tikzpicture}[font=\scriptsize,>=Stealth,
+            n/.style={draw, rounded corners=2pt, align=center, inner sep=3pt},
+            v/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, text width=3.2cm}]
+            \node[n] (pc) at (0,0) {Client: traes-pc (WAN side)};
+            \node[n] (fw) at (0,-1.1) {OPNsense firewall (KVM VM)};
+            \node[v] (v1) at (-2.0,-2.7) {\textbf{VLAN 100: SSH}\\ bastion (sshd, PermitOpen)\\ target1, 2 decoys};
+            \node[v] (v2) at (2.0,-2.7) {\textbf{VLAN 200: VPN}\\ gateway (OpenVPN 2.6)\\ target2, 2 decoys};
+            \draw[->] (pc) -- node[right]{TCP 2222, UDP 1194 via NAT} (fw);
+            \draw[->] (fw) -- (v1);
+            \draw[->] (fw) -- (v2);
+            \draw[dashed] (v1) -- node[above]{blocked} (v2);
+        \end{tikzpicture}
+        \caption{Testbed topology. Inter-VLAN traffic is blocked by firewall rules.}
+        \label{fig:topo}
+    \end{figure}
+
+    \begin{table}[t]
+        \caption{Testbed virtual machines. The bastion, gateway, and both targets have two vCPUs.}
+        \label{tab:vms}
+        \small
+        \begin{tabular}{lll}
+            \toprule
+            VM & VLAN & Role and software\\
+            \midrule
+            OPNsense & trunk & Firewall, NAT, DNS\\
+            bastion & 100 & Debian 13, OpenSSH\\
+            target1 & 100 & iperf3, Neovim RPC (6789)\\
+            vpn-gateway & 200 & Debian, OpenVPN 2.6\\
+            target2 & 200 & iperf3, Neovim RPC, xrdp\\
+            decoys (4) & 100, 200 & SSH-only hosts (2 per VLAN)\\
+            traes-pc & WAN side & Client: OpenVPN 3, iperf3 3.22\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \subsection{Access Paths Under Test}
+    \begin{itemize}
+        \item \textbf{Environment B (SSH).} A Debian~13 bastion reached through a destination NAT rule (WAN:2222 to bastion:22).
+        Its \texttt{sshd\_config} sets \texttt{PermitOpen} to exactly two targets on target1: port 6789, a headless Neovim RPC service chosen as a discrete named service, and port 5201, needed only so iperf3 can run.
+        \item \textbf{Environment A (VPN).} An OpenVPN 2.6 gateway (UDP/1194, routed \texttt{tun}) on VLAN~200 with a matched target, target2, running the same Neovim service plus RDP.
+        The client is OpenVPN~3, and the server log confirmed an AES-256-GCM data channel.
+        \item \textbf{Decoys.} Each VLAN holds two SSH decoy hosts, so neither environment looks artificially small.
+    \end{itemize}
+    \textbf{Controls for fairness.} Each target runs the same iperf3 and Neovim services, every VM has the same vCPU count, all traffic crosses the same firewall, and the client is the same machine for every condition.
+    The baseline uses a standing NAT port forward on the firewall to target1, limited to the client's source address, so it does not widen what an outside attacker could reach.
+    The scripts trap interrupts and tear down the SSH tunnel and VPN session on exit, so a failed trial cannot leave a tunnel open for the next one.
+
+    \textbf{Threat model.} The attacker holds one credential (the bastion account's password, or the VPN client certificate and key) and connects from the WAN side with no prior foothold.
+
+    \subsection{Statistical Treatment}
+    Every cell is reported as a mean with a sample standard deviation over five trials, and latency also as percentiles over 2500 echoes.
+    I do not run significance tests, since the differences that matter (a factor of six in throughput, 0.6\% for SSH) are far larger than the trial spread, except for the four-stream cells, where the standard deviation is large and I make no ranking claim between baseline and SSH.
+    Before each summary I excluded older result directories from earlier sessions, so only the runs reported here contribute.
+
+    \subsection{Experimental Procedure}
+    \begin{enumerate}
+        \item Build the testbed and verify VLAN tags and firewall rules (\texttt{bridge vlan show}, \texttt{pfctl}).
+        \item Enumerate the blast radius: forwards and shell probes for SSH, an Nmap scan of the pushed subnet for OpenVPN.
+        \item Run the benchmark scripts: an unencrypted baseline through a firewall NAT port forward (WAN port 5201 to target1 port 5201, restricted to the client's address), the SSH-tunneled path, and the OpenVPN-tunneled path, so the baseline separates protocol cost from shared NAT and virtualization cost.
+        Baseline and SSH trials alternate, and the OpenVPN trials follow in the same script run.
+        \item Sample CPU on the gateway and client during a transfer.
+        \item Reduce the raw JSON to summaries with the released scripts.
+    \end{enumerate}
+    Each cell is six ten-second trials with the first discarded as warm-up, leaving five.
+    The client is fixed and the firewall is never a test endpoint.
+    Table~\ref{tab:cfg} lists the parameters of every test.
+
+    \begin{table}[t]
+        \caption{Benchmark configuration. All TCP and UDP tests last ten seconds with a pause between trials.}
+        \label{tab:cfg}
+        \small
+        \begin{tabular}{lp{5.4cm}}
+            \toprule
+            Test & Tool and parameters\\
+            \midrule
+            TCP forward & \texttt{iperf3 -c}, one stream\\
+            TCP reverse & \texttt{iperf3 -c -R}, one stream\\
+            TCP parallel & \texttt{iperf3 -c -P 4}\\
+            UDP & \texttt{iperf3 -u -l 1200}, \texttt{-b 100M} or \texttt{-b 1G}, forward and reverse\\
+            Latency & Python echo client, 500 samples 10\,ms apart, \texttt{TCP\_NODELAY}, 20 warm-up samples dropped\\
+            CPU & \texttt{mpstat -P ALL}, \texttt{pidstat -u}, \texttt{top}, one-second samples\\
+            Exposure & \texttt{ssh -L} forwards, \texttt{/dev/tcp} probes from the bastion shell, Nmap scan of the pushed subnet\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \subsection{Artifacts and Reproducibility}
+    The repository linked after the abstract contains everything needed to repeat the runs:
+    \begin{itemize}
+        \item \texttt{bench/}: the benchmark and summary scripts and the latency client.
+        \item \texttt{configs/}: the OpenVPN server and \texttt{sshd} account configurations and the hook script.
+        \item \texttt{results/}: the raw per-trial JSON behind every table.
+        \item \texttt{paper/}: this report's source.
+    \end{itemize}
+    Secrets (keys, passphrase files, client profiles) are excluded, so a reader regenerates them with the documented steps.
+
+    \section{Evaluation \& Results}
+    \subsection{Metrics}
+    \label{sec:metrics}
+    \begin{description}
+        \item[M1 Blast radius.] Hosts and TCP services reachable with one stolen credential, and whether firewall admin ports or the other VLAN are reachable. It is what a defender cares about after a compromise.
+        \item[M2 TCP throughput.] Receiver-side goodput in Mbit/s from iperf3 (3.22 on the client), as mean, sd, and median over five trials, for forward, reverse, and four-stream tests. Receiver side avoids counting data still in flight, and retransmissions per run are a secondary indicator.
+        \item[M3 UDP goodput, loss, jitter.] Received rate, datagram loss, and jitter at 100\,Mbit/s offered (below the tunnel ceiling) and 1\,Gbit/s offered (overload), with 1200-byte datagrams to avoid fragmentation in the 1500-byte tunnel MTU. Two loads separate normal behavior from capacity.
+        \item[M4 Round-trip latency.] Median, p95, and p99 of 500 one-byte TCP echoes per trial on an idle path. An echo crosses every hop, so it measures end to end even through an SSH forward, where iperf3's own RTT sees only the local hop.
+        \item[M5 CPU use.] Per-core and per-process CPU (user, system) on the gateway and client during a forward single-stream transfer, to locate the bottleneck.
+        \item[M6 Operational complexity.] Components configured and distinct failure modes met during the build. No standard metric exists, so it is recorded qualitatively.
+    \end{description}
+
+    \subsection{Blast Radius}
+    Table~\ref{tab:blast} compares what one stolen credential reaches.
+    Through the restricted bastion account, forwards to ports 5201 and 6789 on target1 succeeded, while forwards to its port 22, a decoy, the firewall's web interface, and a VLAN~200 host were refused.
+    A connected OpenVPN client enumerated five hosts with ten open TCP ports in VLAN~200, including the firewall's SSH, DNS, and web ports, and found no host answering in VLAN~100.
+    This supports H1, and it shows the firewall rules confine a VPN credential to its own VLAN.
+
+    \begin{table}[t]
+        \caption{Reachable scope after credential compromise. SSH is the \texttt{PermitOpen} bastion with a restricted account.}
+        \label{tab:blast}
+        \small
+        \begin{tabular}{lcc}
+            \toprule
+            Measure & SSH & VPN\\
+            \midrule
+            Reachable hosts & 1 & 5\\
+            Reachable TCP services & 2 & 10\\
+            Firewall admin ports & Refused & Reachable\\
+            Target port 22 & Refused & Open\\
+            Login shell on gateway/bastion & No & Not applicable\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \textbf{The login shell matters.} \texttt{PermitOpen} constrains forwarding, not a login shell, and my first bastion account had one.
+    From that shell I opened connections to target1's SSH port, a decoy, and the firewall's HTTPS and SSH ports (Table~\ref{tab:pivot}).
+    Only a VLAN~200 host stayed unreachable, because of the inter-VLAN rule.
+    With a default account, the SSH blast radius is therefore the whole bastion VLAN, similar in kind to the VPN's.
+    I then added a dedicated account with a no-login shell, a forced \texttt{nologin} command, no TTY, no agent or X11 forwarding, and local forwarding only.
+    A shell login as that account was refused and forwarding to the permitted port still worked.
+    I did not rerun the throughput matrix under it, since the restrictions do not touch the forwarding path; a five-second check reached 864\,Mbit/s including TCP slow start.
+
+    \begin{table}[t]
+        \caption{Probes from a shell on the bastion using the original account, before hardening.}
+        \label{tab:pivot}
+        \small
+        \begin{tabular}{lc}
+            \toprule
+            Target probed & Result\\
+            \midrule
+            target1, port 22 & Open\\
+            VLAN~100 decoy, port 22 & Open\\
+            Firewall (VLAN~100 address), HTTPS & Open\\
+            Firewall (VLAN~100 address), SSH & Open\\
+            VLAN~200 host, RDP & Closed\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \begin{figure}[t]
+        \footnotesize
+\begin{verbatim}
+Match User tunnel
+    PermitTTY no
+    ForceCommand /usr/sbin/nologin
+    AllowTcpForwarding local
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    GatewayPorts no
+PermitOpen 192.168.100.145:5201 192.168.100.145:6789
+\end{verbatim}
+        \caption{Restricted tunnel account. The last line is the global forwarding allow-list.}
+        \label{fig:sshd}
+    \end{figure}
+
+    \subsection{Throughput}
+    Table~\ref{tab:tcp} and Figure~\ref{fig:tcp} show receiver-side TCP throughput.
+    SSH forwarding cost about 0.6\% against the baseline forward and 1.1\% in reverse, while OpenVPN reached 15.7\%, 17.6\%, and 16.4\% of baseline in the forward, reverse, and four-stream tests, with very consistent trials.
+    Extra vCPUs and parallel streams did not help it: single-stream forward throughput was 136\,Mbit/s in my midterm session with fewer vCPUs and 144\,Mbit/s after every VM had two.
+    SSH retransmissions (0 to 43 per forward run, 356 to 514 with four streams) happen on the local hop between iperf3 and the SSH client, so I read them as backpressure and not network loss.
+    OpenVPN retransmissions are end to end: 148 to 211 per run for one stream and 1772 to 2007 for four.
+    Table~\ref{tab:retr} lists the retransmission ranges behind that reading.
+
+    \begin{table}[t]
+        \caption{Retransmissions per ten-second run, observed range over five trials.}
+        \label{tab:retr}
+        \small
+        \begin{tabular}{lcc}
+            \toprule
+            Condition & One stream & Four streams\\
+            \midrule
+            Baseline & None & None\\
+            SSH (local hop) & 0 to 43 & 356 to 514\\
+            OpenVPN (end to end) & 148 to 211 & 1772 to 2007\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    The four-stream baseline (858\,Mbit/s) is below the single-stream baseline (914\,Mbit/s) with no retransmissions, and SSH, which funnels four streams through one connection, matched it.
+    Something in the shared path limits multi-flow throughput that I did not identify, so I do not use the four-stream baseline to rate protocol cost.
+
+    \begin{table}[t]
+        \caption{Receiver-side TCP throughput in Mbit/s, mean (sd) over five trials after one warm-up.}
+        \label{tab:tcp}
+        \small
+        \begin{tabular}{lccc}
+            \toprule
+            Condition & Forward & Reverse & 4 streams\\
+            \midrule
+            Baseline & 914.1 (2.1) & 939.4 (1.2) & 857.9 (23.7)\\
+            SSH & 908.5 (3.6) & 929.0 (4.1) & 866.6 (57.8)\\
+            OpenVPN & 143.9 (0.3) & 165.2 (5.1) & 141.1 (1.1)\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \begin{figure}[t]
+        \centering
+        \begin{tikzpicture}
+            \begin{axis}[ybar, width=\columnwidth, height=4.4cm, bar width=7pt,
+                symbolic x coords={Fwd,Rev,Par}, xtick=data,
+                xticklabels={Forward,Reverse,4 streams},
+                ymin=0, ymax=1150, ylabel={Mbit/s}, enlarge x limits=0.25,
+                ylabel style={font=\scriptsize}, tick label style={font=\scriptsize},
+                legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=3},
+                error bars/y dir=both, error bars/y explicit]
+                \addplot+[error bars/.cd, y dir=both, y explicit] coordinates {(Fwd,914.1) +- (0,2.1) (Rev,939.4) +- (0,1.2) (Par,857.9) +- (0,23.7)};
+                \addplot+[error bars/.cd, y dir=both, y explicit] coordinates {(Fwd,908.5) +- (0,3.6) (Rev,929.0) +- (0,4.1) (Par,866.6) +- (0,57.8)};
+                \addplot+[error bars/.cd, y dir=both, y explicit] coordinates {(Fwd,143.9) +- (0,0.3) (Rev,165.2) +- (0,5.1) (Par,141.1) +- (0,1.1)};
+                \legend{Baseline,SSH,OpenVPN}
+            \end{axis}
+        \end{tikzpicture}
+        \caption{TCP throughput by condition and test, with one standard deviation.}
+        \label{fig:tcp}
+    \end{figure}
+
+    \subsection{OpenVPN Bottleneck}
+    During a single-stream forward transfer, the gateway's OpenVPN process used 92 to 95\% of one vCPU, of which about 55\% was system time and 18.5\% user time, while the client's OpenVPN~3 process used 2 to 5\%.
+    OpenVPN 2.6 is a single-threaded process, so the second vCPU cannot help, which fits the flat result across vCPU and stream counts.
+    The system-time share suggests that per-packet tun and socket calls dominate and not encryption, which AES-NI makes cheap.
+    Converting goodput to packet rates points the same way: single-stream TCP (with acknowledgments) and UDP both work out to roughly 19 to 23 thousand packets per second.
+    I sampled only the forward single-stream case and did not test kernel offload or socket tuning, so this is a diagnosis and not a proven limit.
+
+    \begin{table}[t]
+        \caption{CPU use during a single-stream forward OpenVPN transfer (M5).}
+        \label{tab:cpu}
+        \small
+        \begin{tabular}{lcc}
+            \toprule
+            Process or core & Gateway & Client\\
+            \midrule
+            OpenVPN process, share of one vCPU & 92 to 95\% & 2 to 5\%\\
+            Of which system time & about 55\% & not recorded\\
+            Of which user time & about 18.5\% & not recorded\\
+            Second gateway vCPU & Mostly idle & Not applicable\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \subsection{UDP Behavior}
+    Table~\ref{tab:udp} shows UDP results.
+    At 100\,Mbit/s, OpenVPN delivered everything with 0.02\% loss and 0.112\,ms jitter, against 0.00\% and 0.107\,ms unencrypted, so below its ceiling the tunnel adds no visible loss or jitter.
+    At 1\,Gbit/s both paths drop packets and the figures show capacity, not normal behavior: OpenVPN delivered 183\,Mbit/s forward and 217\,Mbit/s reverse, about 25\% above its TCP goodput.
+    The unencrypted forward result (587\,Mbit/s) is limited by the iperf3 sender with small datagrams, so I use the reverse result (925\,Mbit/s) as the reference.
+    SSH cannot forward UDP and has no UDP result.
+
+    \begin{table}[t]
+        \caption{UDP goodput in Mbit/s (loss) at the offered load, mean of five trials.}
+        \label{tab:udp}
+        \small
+        \begin{tabular}{lcc}
+            \toprule
+            Offered load, direction & Baseline & OpenVPN\\
+            \midrule
+            100\,Mbit/s, forward & 100.0 (0.00\%) & 100.0 (0.02\%)\\
+            1\,Gbit/s, forward & 587 (0.4\%) & 183 (81\%)\\
+            1\,Gbit/s, reverse & 925 (6.0\%) & 217 (73\%)\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \subsection{Latency}
+    Table~\ref{tab:lat} gives idle round-trip times.
+    Both tunnels add about one millisecond to the 1.44\,ms baseline, and OpenVPN's median is only 0.12\,ms above SSH's.
+    The baseline crosses one middlebox, while the SSH and VPN paths add another virtual machine hop and a user-space encryption step, so the increase is not due to the protocols alone.
+    H3 is therefore supported only weakly, and I measured idle latency only.
+
+    \begin{table}[t]
+        \caption{Round-trip time in milliseconds over five trials of 500 samples.}
+        \label{tab:lat}
+        \small
+        \begin{tabular}{lccc}
+            \toprule
+            Condition & Median & p95 & p99\\
+            \midrule
+            Baseline & 1.444 & 1.568 & 1.645\\
+            SSH & 2.389 & 2.628 & 2.742\\
+            OpenVPN & 2.513 & 2.704 & 2.797\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \subsection{Operational Complexity}
+    The shared firewall dominated the effort, and the SSH-specific work was small: one NAT rule and one \texttt{PermitOpen} line, plus a dedicated account and a few \texttt{sshd} directives to make the isolation real.
+    The OpenVPN build needed a certificate authority and keys, a passphrase workaround for unattended start, kernel forwarding plus iptables rules on the gateway, and an unencrypted client key.
+    OpenVPN therefore had the higher fixed cost and SSH the cost of one entry per permitted target (Table~\ref{tab:ops}).
+    I tested only two services, so H2 remains untested at scale.
+
+    \begin{table}[t]
+        \caption{Components needed to stand up each access path (M6).}
+        \label{tab:ops}
+        \small
+        \begin{tabular}{lp{2.7cm}p{2.7cm}}
+            \toprule
+            Aspect & SSH bastion & OpenVPN\\
+            \midrule
+            Firewall & One TCP NAT rule & One UDP NAT rule\\
+            Credentials & Account and password or key & CA, server and client certificates, DH, \texttt{tls-auth} key\\
+            Server side & \texttt{PermitOpen} and account directives & \texttt{server.conf}, passphrase file, forwarding, NAT\\
+            Client & Any SSH client & OpenVPN~3, profile, key workaround\\
+            New service & One allow-list entry & None, policy lives in the firewall\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \section{Discussion \& Challenges}
+    \subsection{Key Insights}
+    \begin{itemize}
+        \item The real comparison is a VPN against a \emph{hardened} bastion account, because a login shell erases most of the forwarding restriction's benefit.
+        \item SSH forwarding was nearly free at gigabit speed, while default OpenVPN capped near 140 to 165\,Mbit/s because one core saturated. That is irrelevant for administration and matters for bulk transfers.
+        \item Below its ceiling OpenVPN behaved cleanly, with the same loss and jitter as the baseline at 100\,Mbit/s.
+        \item Both environments exposed the firewall's admin ports to a compromised credential on their own VLAN, a policy gap independent of the tunnel type.
+    \end{itemize}
+    Table~\ref{tab:hyp} summarizes the hypotheses.
+
+    \begin{table}[t]
+        \caption{Outcome of each hypothesis.}
+        \label{tab:hyp}
+        \small
+        \begin{tabular}{llp{3.6cm}}
+            \toprule
+            Hypothesis & Outcome & Evidence\\
+            \midrule
+            H1 larger VPN blast radius & Supported & 5 hosts and 10 ports versus 1 and 2, once the SSH account has no shell\\
+            H2 SSH needs more upkeep & Untested & Only two services; one entry each\\
+            H3 OpenVPN adds more latency & Weak & 2.51 versus 2.39\,ms; both about 1\,ms over baseline\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    Table~\ref{tab:sum} condenses the comparison.
+
+    \begin{table}[t]
+        \caption{Summary of measured results (hardened SSH account versus default OpenVPN).}
+        \label{tab:sum}
+        \small
+        \begin{tabular}{lcc}
+            \toprule
+            Metric & SSH bastion & OpenVPN\\
+            \midrule
+            M1 Hosts / services reachable & 1 / 2 & 5 / 10\\
+            M2 Forward TCP, Mbit/s (baseline 914) & 908.5 & 143.9\\
+            M3 UDP at 100\,Mbit/s offered, loss & Not supported & 0.02\%\\
+            M4 Median RTT, ms (baseline 1.44) & 2.39 & 2.51\\
+            M5 Gateway CPU at forward test & Not sampled & One core saturated\\
+            M6 Fixed setup cost & Low & Higher\\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+
+    \subsection{Practical Recommendations}
+    \begin{enumerate}
+        \item Give each forwarding user a dedicated account with no shell, no TTY, and an explicit \texttt{PermitOpen} list, and verify by trying to log in.
+        \item Choose a VPN when clients need many services or non-TCP traffic, and accept the larger blast radius by tightening firewall rules to the specific hosts and ports needed.
+        \item Do not allow either kind of credential to reach firewall admin ports. A rule on the access VLAN removes the shared gap I observed.
+        \item For bulk transfers, avoid default OpenVPN on a single core, or test offload and alternatives first.
+        \item Treat any claim that a restriction limits access as unproven until a probe from the credential's own position confirms it.
+    \end{enumerate}
+
+    \subsection{Challenges}
+    \begin{itemize}
+        \item VLAN tags on libvirt tap devices were lost on every restart until a hook script reapplied them, and a copy-pasted hook entry once tagged the wrong VM.
+        \item A firewall interface created early but unused had default-deny rules, and NAT rules matched inbound traffic only when the destination was ``WAN address'' and not a typed IP.
+        \item An encrypted server key stalled the unattended service, which has no TTY for a passphrase, until an access-restricted password file was added.
+        \item The OpenVPN~3 client could not parse the encrypted client key and failed silently when run under \texttt{sudo}, so the client key was left unencrypted as a scoped workaround.
+        \item Forwarding needed more than \texttt{ip\_forward}: explicit FORWARD accept rules and a MASQUERADE rule for the VPN subnet were required before clients could reach VLAN~200.
+        \item To avoid confirmation bias I gave target2 the same service surface as target1 plus RDP and a desktop, so the blast-radius result is measured and not engineered.
+    \end{itemize}
+
+    \subsection{Lessons for Replication}
+    Three practices saved the most time.
+    First, scripting every trial with traps that tear down tunnels and forwards removed stale state, which had silently corrupted early runs.
+    Second, running a short smoke test (a five-second transfer) after every configuration change caught NAT and VLAN mistakes before long runs.
+    Third, keeping raw JSON for every trial and summarizing only from named directories made it possible to discard mixed older data and to recompute any table.
+
+    \subsection{Limitations and Threats to Validity}
+    \begin{itemize}
+        \item \textbf{Internal.} While the VPN is connected, the unencrypted forward to target1 does not work from the client, so OpenVPN trials ran minutes after the others and not interleaved, and reached target2 and not target1 (both have two vCPUs). SSH throughput trials used the original shell account, and only the latency trials used the restricted account.
+        \item \textbf{Construct.} Latency was measured idle, not under load. The iperf3 UDP sender limits the unencrypted forward result, the four-stream baseline anomaly is unexplained, and the shell probes are a short list, not a full enumeration.
+        \item \textbf{External.} One home network with a gigabit switch caps throughput near 940\,Mbit/s and does not model a real remote path, whose round-trip time would be far higher than 1.4\,ms. I tested one client, one OpenVPN configuration with defaults and a user-space client, and a CPU profile of only the forward single-stream case.
+    \end{itemize}
+
+    \subsection{Potential Improvements}
+    \begin{itemize}
+        \item Re-test OpenVPN with kernel data channel offload (the server log shows it was disabled here because the server does not use \texttt{topology subnet}) and tuned buffers, and add WireGuard as a third design.
+        \item Block firewall admin access from both VLANs and repeat the blast-radius scan.
+        \item Measure latency under load and on a real remote path with higher round-trip time.
+        \item Scale the number of forwarded services to test H2.
+    \end{itemize}
+
+    \section{Concluding Remarks}
+    The three research questions have the following answers.
+    \begin{description}
+        \item[RQ1] A hardened bastion credential reached one host and two ports, a VPN credential five hosts and ten ports, and an unhardened bastion account reached the whole bastion VLAN.
+        \item[RQ2] SSH forwarding cost about 1\% of gigabit throughput and about one millisecond of idle latency, while OpenVPN reached 16 to 18\% of baseline throughput and a similar latency increase.
+        \item[RQ3] SSH needed fewer components but one allow-list entry per service, while OpenVPN needed a certificate authority, key handling, and gateway forwarding rules once.
+    \end{description}
+    A hardened SSH bastion exposed far less than a routed OpenVPN client (one host and two ports versus five hosts and ten ports) and cost under 2\% of gigabit throughput, while default OpenVPN reached under a fifth of baseline throughput because its single-threaded gateway process saturated one core.
+    The isolation advantage of SSH forwarding holds only when the account cannot open a shell, and my own first bastion account failed that test.
+    Latency differences between the tunnels were small.
+    Administrators should weigh exposure and operational cost first and treat the throughput ceiling as a concern only for bulk transfers.
+    Future work covers WireGuard, kernel offload, real remote paths, latency under load, and scaling the number of forwarded services.
+
+    \clearpage
+    \bibliographystyle{ACM-Reference-Format}
+    \bibliography{references}
+\end{document}
